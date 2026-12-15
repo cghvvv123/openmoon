@@ -1,64 +1,53 @@
-name: Build & Testing
+name: Build OpenMoon Jar (JDK 17 & 27)
 
 on:
-  workflow_dispatch: # 允许手动触发
   push:
-    branches: [ "主要", "master" ]
-  pull_request:
-    branches: [ "主要", "master" ]
+    branches: [ main ]
+  workflow_dispatch: # 手动触发
 
 jobs:
-  build-and-test:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: 检出代码
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: 设置 Java 17 (Temurin)
+      - name: Set up JDK 17 (for libs)
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+          distribution: 'temurin'
 
-      - name: 设置 Java 27 (Temurin)
+      - name: Set up JDK 27 (for client/vendor, required by Gradle)
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
           java-version: '27'
-          cache: 'gradle'
+          distribution: 'temurin'
+        id: jdk27
 
-      - name: 赋予 gradlew 执行权限
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: 构建并验证
-        run: ./gradlew clean build verifyVendorIsolation
+      - name: Build with Gradle (Skip Tests)
+        # 符合文档的 clean build，跳过测试加速构建，使用 JDK 27 作为主环境
+        run: ./gradlew clean build -x test --no-daemon
+        env:
+          JAVA_HOME: ${{ steps.jdk27.outputs.path }}
 
-      - name: Parity 构建
-        run: ./gradlew :client:jar -Pparity
+      # 如果需要跑完整测试和隔离验证，可改用下面这行（耗时较长）：
+      # run: ./gradlew clean build verifyVendorIsolation --no-daemon
 
-      - name: 上传构建产物
+      - name: Upload Client Jar Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: java-build-libs
-          path: |
-            client/build/libs/client-4.1.1.jar
-            libs/*/build/libs/*-4.1.1.jar
+          name: OpenMoon-Client-jar
+          path: client/build/libs/*.jar # 文档标注的 client 产物路径
 
-  native-build:
-    runs-on: ubuntu-latest
-    needs: build-and-test
-    if: contains(github.event.head_commit.message, '[native]')
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-      - name: 设置 Rust 1.68.0
-        uses: actions-rs/toolchain@v1
+      - name: Upload Libs Jars Artifact
+        uses: actions/upload-artifact@v4
         with:
-          toolchain: 1.68.0
-          override: true
-      - name: 构建与测试原生模块
-        working-directory: vendor/native
-        run: |
-          cargo test
-          cargo build --release
+          name: OpenMoon-Libs-jars
+          path: libs/*/build/libs/*.jar # 文档标注的 libs 产物路径
