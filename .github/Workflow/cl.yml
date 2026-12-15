@@ -1,0 +1,73 @@
+name: Build & Testing
+
+on:
+  push:
+    branches: [ "主要", "master" ]
+  pull_request:
+    branches: [ "主要", "master" ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # 设置 Java 17，用于 libs:* 模块
+      - name: 设置 Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      # 设置 Java 27，用于 :client 和 :vendor:java 模块
+      - name: 设置 Java 27 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '27'
+          cache: 'gradle'
+
+      - name: 赋予 gradlew 执行权限
+        run: chmod +x gradlew
+
+      # 构建所有模块，运行 JUnit 测试，验证 vendor isolation
+      - name: 构建并验证
+        run: ./gradlew clean build verifyVendorIsolation
+
+      # 可选：Parity build (无调试表)
+      - name: Parity 构建
+        run: ./gradlew :client:jar -Pparity
+
+      # 归档构建产物
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-build-libs
+          path: |
+            client/build/libs/client-4.1.1.jar
+            libs/*/build/libs/*-4.1.1.jar
+
+  # 可选任务：构建与测试隔离的原生模块 (Rust)
+  native-build:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    if: contains(github.event.head_commit.message, '[native]')
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Rust 1.68.0
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: 1.68.0
+          override: true
+
+      - name: 构建与测试原生模块
+        working-directory: vendor/native
+        run: |
+          cargo test
+          cargo build --release
